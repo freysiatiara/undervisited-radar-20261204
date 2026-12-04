@@ -25,7 +25,10 @@ Calibrated on the kit's 12 public practice snapshots (leave-one-case-out:
    7-day log-slope, growth consistency (min/max of the last 3 nonzero
    days), favorites share, session length, headroom to 100k, history
    length and age. A single-day jump over 3x is a spike: in the dev data
-   0 of 233 such games ever broke out, so they score ~0.
+   0 of 233 such games ever broke out, so they score ~0. Inputs are
+   validated first (a malformed daily-visits series is skipped outright,
+   negative favorites/session values are clamped to their valid range)
+   and equal-probability ties break deterministically on game id.
 2. **Week kind from platform drift** — the median last-7/first-7
    daily-visits ratio of established (≥ 25k visits) games. Below 0.89
    the week is a no-breakout week (dev: 0.846–0.858 vs 0.923–1.263 for

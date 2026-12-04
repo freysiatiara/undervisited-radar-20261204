@@ -91,13 +91,17 @@ def game_feats(g):
         cons = 1.0
     pts = [(i, math.log(max(y, 1))) for i, y in enumerate(d[-7:]) if y and y > 0]
     b7 = log_slope(pts) if len(pts) >= 3 else b
+    # Clamp the staying-power inputs to their valid ranges: a negative
+    # favorites share or session length is malformed data, not a signal.
+    # (breakout_prob already caps fav at 0.10 and sess at 25, so this
+    # changes nothing for valid inputs.)
     return {
         "level": level,
         "b": b,
         "nz": len(nz),
         "jump": jump,
-        "fav": fav,
-        "sess": g.get("avg_session_min") or 0.0,
+        "fav": max(fav, 0.0),
+        "sess": min(max(g.get("avg_session_min") or 0.0, 0.0), 25.0),
         "need": 100000 - visits,
         "age": g.get("days_since_release") or 1,
         "cons": cons,
@@ -128,20 +132,40 @@ def breakout_prob(f):
 
 
 def rank_games(games):
-    eligible = [g for g in games if (g.get("visits") or 0) < 25000]
+    def valid_series(d):
+        """A usable daily-visits series: a list of numbers, all >= 0.
+
+        Short histories (e.g. 7 days) are valid -- the model shrinks
+        growth for them. Anything else (not a list, non-numeric entries,
+        negatives) is malformed and the game is skipped outright: one bad
+        row used to raise inside the feature code and wipe the whole
+        answer to an empty list.
+        """
+        if not isinstance(d, list) or not d:
+            return False
+        return all(isinstance(y, (int, float)) and not isinstance(y, bool)
+                   and y >= 0 for y in d)
+
+    eligible = [g for g in games
+                if (g.get("visits") or 0) < 25000
+                and valid_series(g.get("daily_visits"))]
     if not eligible:
         return []
     scored = []
     for g in eligible:
         f = game_feats(g)
         scored.append((breakout_prob(f), g.get("id"), f))
-    scored.sort(key=lambda t: (-t[0], t[1] or ""))
+    # Deterministic tie-break: equal probabilities rank by game id. Ids
+    # are coerced to str so a single non-string id cannot crash the sort
+    # (mixed str/int comparison raises TypeError and would wipe the
+    # whole answer); on normal string ids this changes nothing.
+    scored.sort(key=lambda t: (-t[0], str(t[1] or "")))
     # Week kind from the established games' median drift.
     est = [g for g in games if (g.get("visits") or 0) >= 25000]
     ratios = []
     for g in est:
         d = g.get("daily_visits") or []
-        if len(d) >= 2:
+        if valid_series(d) and len(d) >= 2:
             a = median(d[-7:])
             b0 = median(d[:7])
             if b0 > 0:
